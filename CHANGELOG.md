@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.2.0+26.4] - 2026-12-15
+
 ### Added
 
 - Support Fabric's Mod Protocols, which mods use since Fabric API 0.167 to require each other on the client and the server. The new **Ignore Mod Protocol Mismatches** setting, off by default, joins servers whose Mod Protocols do not match instead of disconnecting; while it is off, the disconnect message points to it. Hidden, faked, Mimic Vanilla and Mimic Server settings also apply to the Mod Protocols reported to the server.
