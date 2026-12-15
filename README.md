@@ -128,7 +128,7 @@ Run the client game tests, which start Minecraft, check the configuration and th
 ./gradlew runClientGameTest
 ```
 
-The game tests need a display. On a headless Linux machine, run them under Xvfb. Xvfb offers no sRGB-capable OpenGL visuals, so install Mesa's Vulkan driver (`mesa-vulkan-drivers` on Ubuntu) for the game to fall back to:
+The game tests need a display. On a headless Linux machine, run them under Xvfb. Xvfb offers no sRGB-capable OpenGL visuals, so install Mesa's Vulkan driver (`mesa-vulkan-drivers` on Ubuntu) for the game to fall back to. That driver, lavapipe, runs on the CPU, and the game only uses such a device when the system property `renderpearl.vulkan.allowcpudevice` is set, which `build.gradle` does for the test run only:
 
 ```bash
 xvfb-run -a -s "-screen 0 1920x1080x24" ./gradlew runClientGameTest

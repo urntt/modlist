@@ -197,12 +197,11 @@ public final class StringListScreen extends Screen {
 		}
 
 		@Override
-		public void extractContent(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY,
-				final boolean hovered, final float a) {
+		public void extractContent(final GuiGraphicsExtractor graphics, final boolean hovered) {
 			this.textBox.setPosition(this.getContentX(), this.getContentY());
 			this.removeButton.setPosition(this.getContentRight() - REMOVE_BUTTON_WIDTH, this.getContentY());
-			this.textBox.extractRenderState(graphics, mouseX, mouseY, a);
-			this.removeButton.extractRenderState(graphics, mouseX, mouseY, a);
+			this.textBox.extractRenderState(graphics);
+			this.removeButton.extractRenderState(graphics);
 		}
 	}
 }

@@ -156,12 +156,11 @@ public final class HiddenModsScreen extends Screen {
 		}
 
 		@Override
-		public void extractContent(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY,
-				final boolean hovered, final float a) {
+		public void extractContent(final GuiGraphicsExtractor graphics, final boolean hovered) {
 			this.label.setPosition(this.getContentX(), this.getContentY());
 			this.toggle.setPosition(this.getContentRight() - TOGGLE_WIDTH, this.getContentY());
-			this.label.extractRenderState(graphics, mouseX, mouseY, a);
-			this.toggle.extractRenderState(graphics, mouseX, mouseY, a);
+			this.label.extractRenderState(graphics);
+			this.toggle.extractRenderState(graphics);
 		}
 	}
 }

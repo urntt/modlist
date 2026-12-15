@@ -198,14 +198,13 @@ public final class ServerProfilesScreen extends Screen {
 		}
 
 		@Override
-		public void extractContent(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY,
-				final boolean hovered, final float a) {
+		public void extractContent(final GuiGraphicsExtractor graphics, final boolean hovered) {
 			this.label.setPosition(this.getContentX(), this.getContentY());
 			this.editButton.setPosition(this.getContentRight() - 2 * BUTTON_WIDTH - SPACING, this.getContentY());
 			this.removeButton.setPosition(this.getContentRight() - BUTTON_WIDTH, this.getContentY());
-			this.label.extractRenderState(graphics, mouseX, mouseY, a);
-			this.editButton.extractRenderState(graphics, mouseX, mouseY, a);
-			this.removeButton.extractRenderState(graphics, mouseX, mouseY, a);
+			this.label.extractRenderState(graphics);
+			this.editButton.extractRenderState(graphics);
+			this.removeButton.extractRenderState(graphics);
 		}
 	}
 }

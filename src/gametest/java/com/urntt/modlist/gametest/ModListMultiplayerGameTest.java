@@ -67,6 +67,8 @@ public final class ModListMultiplayerGameTest implements FabricClientGameTest {
 	private static final String ADDRESS = "localhost";
 	private static final Identifier FAKE_HANDSHAKE = Identifier.fromNamespaceAndPath("fakemod", "handshake");
 	private static final Identifier BRAND = Identifier.withDefaultNamespace("brand");
+	/** Since 26.4, the vanilla client reports its mods in this payload, with no entries. */
+	private static final Identifier MOD_LIST = Identifier.withDefaultNamespace("mod_list");
 	private static final String SECRET = TestPayloads.NAMESPACE + ".secret";
 	private static final String CUSTOM_BRAND = "lunarclient";
 
@@ -195,7 +197,7 @@ public final class ModListMultiplayerGameTest implements FabricClientGameTest {
 					.collect(Collectors.toSet());
 			checkEquals(Set.of(), visible, "client channels the server can send to");
 			checkProbe(context, 0, "when mimicking vanilla");
-			checkEquals(Set.of(BRAND), ServerRecorder.payloadTypes(), "custom payloads the server received");
+			checkEquals(Set.of(BRAND, MOD_LIST), ServerRecorder.payloadTypes(), "custom payloads the server received");
 		}
 		waitForDisconnect(context, server);
 		LOGGER.info("Mimic Vanilla checked");

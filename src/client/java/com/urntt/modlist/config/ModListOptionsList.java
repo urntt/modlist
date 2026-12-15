@@ -64,8 +64,7 @@ final class ModListOptionsList extends OptionsList {
 		}
 
 		@Override
-		public void extractContent(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY,
-				final boolean hovered, final float a) {
+		public void extractContent(final GuiGraphicsExtractor graphics, final boolean hovered) {
 			graphics.centeredText(this.screen.getFont(), this.title, this.screen.width / 2,
 					this.getContentY() + this.paddingTop, CommonColors.WHITE);
 		}
