@@ -22,5 +22,14 @@
 	],
 	"depends": {
 		"modlist": "*"
+	},
+	"custom": {
+		"fabric:mod_protocol_v1": [
+			{
+				"id": "modlist-gametest:shared",
+				"name": "modlist test protocol",
+				"version": "1.0.0"
+			}
+		]
 	}
 }

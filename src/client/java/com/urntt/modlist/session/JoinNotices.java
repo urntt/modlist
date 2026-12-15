@@ -77,6 +77,20 @@ public final class JoinNotices {
 					.withStyle(style -> style.withHoverEvent(new HoverEvent.ShowText(ignoredDetails(ignored)))));
 		}
 
+		List<ModProtocolEntry> mismatches = session.ignoredModProtocolMismatches();
+		if (!mismatches.isEmpty()) {
+			MutableComponent details = Component.empty();
+			for (int i = 0; i < mismatches.size(); i++) {
+				if (i > 0) {
+					details.append(CommonComponents.NEW_LINE);
+				}
+				details.append(protocolEntry(mismatches.get(i)));
+			}
+			messages.add(Component.translatable("message.modlist.ignored_protocols", mismatches.size(),
+					list(mismatches.stream().map(ModProtocolEntry::name).distinct().toList()))
+					.withStyle(style -> style.withHoverEvent(new HoverEvent.ShowText(details))));
+		}
+
 		Set<String> serverOnly = serverOnly(session.serverChannels(), localNamespaces, installedMods, ignored);
 		if (!serverOnly.isEmpty()) {
 			messages.add(Component.translatable("message.modlist.server_only", list(serverOnly))
@@ -100,6 +114,19 @@ public final class JoinNotices {
 					.append(CommonComponents.SPACE)
 					.append(message));
 		}
+	}
+
+	/** A protocol with this client's and the server's versions, for the join notice and the server report. */
+	public static Component protocolEntry(final ModProtocolEntry entry) {
+		return Component.translatable("message.modlist.protocol_entry",
+				Component.literal(entry.name()).withStyle(ChatFormatting.WHITE), entry.id().toString(),
+				version(entry.clientVersion()), version(entry.serverVersion())).withStyle(ChatFormatting.GRAY);
+	}
+
+	private static Component version(final @Nullable String version) {
+		return version != null
+				? Component.literal(version).withStyle(ChatFormatting.YELLOW)
+				: Component.translatable("message.modlist.protocol_missing").withStyle(ChatFormatting.RED);
 	}
 
 	/** Lists namespaces, naming the first few and counting the rest. */

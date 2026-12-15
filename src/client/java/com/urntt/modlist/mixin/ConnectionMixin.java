@@ -6,14 +6,12 @@ import com.urntt.modlist.session.ConnectionSession;
 import com.urntt.modlist.session.PacketRewriter;
 import com.urntt.modlist.session.SessionManager;
 import io.netty.channel.ChannelFutureListener;
-import io.netty.channel.ChannelHandlerContext;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 /**
  * The single place where the mod sees what the server announces and changes what the client reports. Only the
@@ -22,14 +20,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(Connection.class)
 abstract class ConnectionMixin {
-	@Inject(method = "channelRead0(Lio/netty/channel/ChannelHandlerContext;Lnet/minecraft/network/protocol/Packet;)V",
-			at = @At("HEAD"))
-	private void modlist$recordInbound(final ChannelHandlerContext context, final Packet<?> packet,
-			final CallbackInfo ci) {
+	@ModifyVariable(method = "channelRead0(Lio/netty/channel/ChannelHandlerContext;Lnet/minecraft/network/protocol/Packet;)V",
+			at = @At("HEAD"), argsOnly = true)
+	private Packet<?> modlist$rewriteInbound(final Packet<?> packet) {
 		ConnectionSession session = SessionManager.of((Connection) (Object) this);
-		if (session != null) {
-			PacketRewriter.recordInbound(session, packet);
-		}
+		return session != null ? PacketRewriter.rewriteInbound(session, packet) : packet;
 	}
 
 	@WrapMethod(method = "send(Lnet/minecraft/network/protocol/Packet;Lio/netty/channel/ChannelFutureListener;Z)V")

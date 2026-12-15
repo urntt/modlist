@@ -44,6 +44,27 @@ public final class ServerReport {
 		lines.addAll(byNamespace(session.fakedChannels()));
 		lines.add(Component.translatable("options.modlist.report.dropped", session.droppedPayloads(),
 				session.refusedLoginQueries()));
+		if (!session.hiddenModListEntries().isEmpty()) {
+			lines.add(heading("options.modlist.report.hidden_mod_list", session.hiddenModListEntries().size()));
+			lines.addAll(byNamespace(session.hiddenModListEntries()));
+		}
+
+		Map<Identifier, ModProtocolEntry> protocols = session.serverModProtocols();
+		if (protocols == null) {
+			lines.add(Component.translatable("options.modlist.report.protocols.none").withStyle(ChatFormatting.YELLOW));
+		} else {
+			lines.add(heading("options.modlist.report.protocols", protocols.size()));
+			new TreeMap<>(protocols).values().forEach(entry -> lines.add(JoinNotices.protocolEntry(entry)));
+		}
+		lines.add(heading("options.modlist.report.hidden_protocols", session.hiddenModProtocols().size()));
+		lines.addAll(byNamespace(session.hiddenModProtocols()));
+		lines.add(heading("options.modlist.report.faked_protocols", session.fakedModProtocols().size()));
+		lines.addAll(byNamespace(session.fakedModProtocols()));
+		List<ModProtocolEntry> mismatches = session.ignoredModProtocolMismatches();
+		if (!mismatches.isEmpty()) {
+			lines.add(heading("options.modlist.report.ignored_protocols", mismatches.size()));
+			mismatches.forEach(entry -> lines.add(JoinNotices.protocolEntry(entry)));
+		}
 
 		RegistrySyncFilter.Result ignored = session.ignoredRegistryContent();
 		if (ignored == null) {

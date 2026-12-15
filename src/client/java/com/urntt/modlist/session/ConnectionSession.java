@@ -3,6 +3,8 @@ package com.urntt.modlist.session;
 import com.urntt.modlist.config.ProfileSettings;
 import com.urntt.modlist.registry.RegistrySyncFilter;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -34,6 +36,13 @@ public final class ConnectionSession {
 	private final AtomicInteger droppedPayloads = new AtomicInteger();
 	private final AtomicInteger refusedLoginQueries = new AtomicInteger();
 	private volatile RegistrySyncFilter.@Nullable Result ignoredRegistryContent;
+
+	private volatile @Nullable Map<Identifier, ModProtocolEntry> serverModProtocols;
+	private volatile Map<Identifier, String> supportedServerModProtocols = Map.of();
+	private final Set<Identifier> hiddenModProtocols = ConcurrentHashMap.newKeySet();
+	private final Set<Identifier> fakedModProtocols = ConcurrentHashMap.newKeySet();
+	private volatile List<ModProtocolEntry> ignoredModProtocolMismatches = List.of();
+	private final Set<Identifier> hiddenModListEntries = ConcurrentHashMap.newKeySet();
 	private final AtomicBoolean noticesShown = new AtomicBoolean();
 
 	ConnectionSession(final Connection connection, final @Nullable String address, final ProfileSettings profile,
@@ -159,6 +168,60 @@ public final class ConnectionSession {
 
 	public void setIgnoredRegistryContent(final RegistrySyncFilter.Result ignoredRegistryContent) {
 		this.ignoredRegistryContent = ignoredRegistryContent;
+	}
+
+	/**
+	 * The Fabric Mod Protocols the server announced, by identifier, or {@code null} if the server sent no Mod Protocol
+	 * request.
+	 */
+	public @Nullable Map<Identifier, ModProtocolEntry> serverModProtocols() {
+		return this.serverModProtocols;
+	}
+
+	/** The versions the server announced of the protocols local mods require on the server and accept. */
+	Map<Identifier, String> supportedServerModProtocols() {
+		return this.supportedServerModProtocols;
+	}
+
+	void recordModProtocolRequest(final Map<Identifier, ModProtocolEntry> serverModProtocols,
+			final Map<Identifier, String> supportedServerModProtocols) {
+		this.serverModProtocols = Map.copyOf(serverModProtocols);
+		this.supportedServerModProtocols = Map.copyOf(supportedServerModProtocols);
+	}
+
+	/** The real Mod Protocol entries left out of the answer to the server. */
+	public Set<Identifier> hiddenModProtocols() {
+		return Collections.unmodifiableSet(this.hiddenModProtocols);
+	}
+
+	/** The Mod Protocols claimed in the answer to the server although this client does not support them. */
+	public Set<Identifier> fakedModProtocols() {
+		return Collections.unmodifiableSet(this.fakedModProtocols);
+	}
+
+	void recordModProtocolAnswer(final ModProtocolRewriter.Result result) {
+		this.hiddenModProtocols.addAll(result.hidden());
+		this.fakedModProtocols.addAll(result.faked());
+	}
+
+	/** The Mod Protocol mismatches the client joined despite, sorted by identifier; empty if there were none. */
+	public List<ModProtocolEntry> ignoredModProtocolMismatches() {
+		return this.ignoredModProtocolMismatches;
+	}
+
+	void setIgnoredModProtocolMismatches(final List<ModProtocolEntry> mismatches) {
+		this.ignoredModProtocolMismatches = mismatches.stream()
+				.sorted(Comparator.comparing(ModProtocolEntry::id))
+				.toList();
+	}
+
+	/** The entries left out of the vanilla mod list the client sends. */
+	public Set<Identifier> hiddenModListEntries() {
+		return Collections.unmodifiableSet(this.hiddenModListEntries);
+	}
+
+	void recordHiddenModListEntries(final Iterable<Identifier> entries) {
+		entries.forEach(this.hiddenModListEntries::add);
 	}
 
 	/** Returns {@code true} the first time it is called, so join notices are shown once per connection. */

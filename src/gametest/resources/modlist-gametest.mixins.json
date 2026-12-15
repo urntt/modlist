@@ -3,9 +3,13 @@
 	"package": "com.urntt.modlist.gametest.mixin",
 	"compatibilityLevel": "JAVA_${java_version}",
 	"client": [
+		"AbstractWidgetAccessor",
 		"DisconnectedScreenAccessor",
+		"GuiGraphicsExtractorMixin",
+		"ModListPayloadMixin",
 		"RegistrySyncManagerMixin",
-		"ServerConnectionMixin"
+		"ServerConnectionMixin",
+		"SyncConfigurationTaskMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

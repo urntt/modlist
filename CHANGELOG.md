@@ -6,9 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Support Fabric's Mod Protocols, which mods use since Fabric API 0.167 to require each other on the client and the server. The new **Ignore Mod Protocol Mismatches** setting, off by default, joins servers whose Mod Protocols do not match instead of disconnecting; while it is off, the disconnect message points to it. Hidden, faked, Mimic Vanilla and Mimic Server settings also apply to the Mod Protocols reported to the server.
+- Join notices and the server report list the Mod Protocol mismatches that were ignored, and the report shows the server's Mod Protocols and those hidden and faked.
+- Hidden mods are also removed from the mod list vanilla sends since Minecraft 26.4, and Mimic Vanilla sends it empty.
+
 ### Changed
 
 - Update to Minecraft 26.4.
+- Until a mode is chosen, OneConfig mode applies while OneConfig is installed, and Custom mode otherwise. A mode chosen before stays chosen.
 
 ## [1.1.0+26.3] - 2026-11-27
 

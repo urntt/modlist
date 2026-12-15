@@ -69,8 +69,11 @@ public final class ModListConfig implements ModListSettings {
 		return config;
 	}
 
-	/** The mode stored in the file, which may name OneConfig even while OneConfig is not installed. */
-	public ConfigMode storedMode() {
+	/**
+	 * The mode stored in the file, which may name OneConfig even while OneConfig is not installed, or {@code null} while
+	 * the player has not chosen one.
+	 */
+	public @Nullable ConfigMode storedMode() {
 		return this.settings.mode;
 	}
 
@@ -79,9 +82,15 @@ public final class ModListConfig implements ModListSettings {
 		this.save();
 	}
 
-	/** The mode that applies: OneConfig mode falls back to the custom settings while OneConfig is not available. */
+	/**
+	 * The mode that applies. Until the player chooses one, that is OneConfig mode while OneConfig is installed and custom
+	 * mode otherwise; a chosen OneConfig mode falls back to the custom settings while OneConfig is not available.
+	 */
 	public ConfigMode effectiveMode() {
 		ConfigMode mode = this.settings.mode;
+		if (mode == null) {
+			mode = ConfigMode.ONECONFIG;
+		}
 		return mode == ConfigMode.ONECONFIG && !OneConfigBridge.isAvailable() ? ConfigMode.CUSTOM : mode;
 	}
 
@@ -202,15 +211,13 @@ public final class ModListConfig implements ModListSettings {
 	 * The serialized form. Field initializers are the defaults, which also apply to keys missing from the file.
 	 */
 	private static final class Settings {
-		private ConfigMode mode = ConfigMode.CUSTOM;
+		/** {@code null} until the player chooses a mode, and for names Gson does not know. */
+		private @Nullable ConfigMode mode;
 		private boolean joinNotices = true;
 		private Profile defaultProfile = new Profile();
 		private List<ServerProfile> servers = new ArrayList<>();
 
 		private void normalize() {
-			if (this.mode == null) {
-				this.mode = ConfigMode.CUSTOM;
-			}
 			if (this.defaultProfile == null) {
 				this.defaultProfile = new Profile();
 			}

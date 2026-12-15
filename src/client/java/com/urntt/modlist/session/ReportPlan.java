@@ -73,6 +73,19 @@ public final class ReportPlan {
 		return hidden;
 	}
 
+	/**
+	 * Whether something the server announced is claimed although the client may not have it: Mimic Server claims
+	 * everything the server announces, and custom mode the fake entries that name {@code id} or its {@code namespace}.
+	 */
+	public boolean fakesAnnounced(final Identifier id, final String namespace) {
+		return switch (this.mode) {
+			case SERVER -> true;
+			case CUSTOM -> this.customFakes.stream().anyMatch(entry -> entry.indexOf(Identifier.NAMESPACE_SEPARATOR) >= 0
+					? id.equals(Identifier.tryParse(entry)) : entry.equals(namespace));
+			case ACTUAL, VANILLA -> false;
+		};
+	}
+
 	/** The channels to claim in addition to the real ones. */
 	public Set<Identifier> fakeChannels(final Collection<Identifier> serverChannels) {
 		Set<Identifier> fakes = new LinkedHashSet<>();

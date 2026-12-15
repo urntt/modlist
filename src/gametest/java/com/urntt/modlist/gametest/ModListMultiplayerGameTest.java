@@ -20,6 +20,7 @@ import com.urntt.modlist.gametest.mixin.DisconnectedScreenAccessor;
 import com.urntt.modlist.registry.RegistrySyncFilter;
 import com.urntt.modlist.session.ConnectionSession;
 import com.urntt.modlist.session.LocalChannels;
+import com.urntt.modlist.session.ModProtocolEntry;
 import com.urntt.modlist.session.SessionManager;
 import java.util.List;
 import java.util.Map;
@@ -80,6 +81,7 @@ public final class ModListMultiplayerGameTest implements FabricClientGameTest {
 			checkDefaultProfile(context, server);
 			checkMimicVanilla(context, server);
 			checkMimicServer(context, server);
+			checkModProtocols(context, server);
 			checkRefusedWithHint(context, server);
 			checkDisabled(context, server);
 			if (OneConfigBridge.isAvailable()) {
@@ -121,6 +123,9 @@ public final class ModListMultiplayerGameTest implements FabricClientGameTest {
 			check(canSend(server, FAKE_HANDSHAKE), "a fake channel identifier should be claimed");
 			check(canSend(server, TestPayloads.ClientOnly.TYPE.id()), "channels that are not hidden should be reported");
 			checkProbe(context, 0, "with the probe's namespace hidden");
+			checkEquals(Map.of(), ServerRecorder.supportedModProtocols(), "a hidden mod's Mod Protocol must not reach the server");
+			checkEquals(Set.of(TestModProtocols.MOD_LIST_OTHER), ServerRecorder.modList(),
+					"the mod list without the entries of a hidden namespace");
 
 			context.runOnClient(client -> {
 				int lastId = layout.lastId();
@@ -136,6 +141,8 @@ public final class ModListMultiplayerGameTest implements FabricClientGameTest {
 				checkEquals(List.of(GhostEntries.MIDDLE_ITEM, GhostEntries.TAIL_ITEM),
 						ignored.droppedEntries().get(BuiltInRegistries.ITEM.key().identifier()), "ignored items");
 				checkEquals(List.of(GhostEntries.UNKNOWN_REGISTRY), ignored.droppedRegistries(), "ignored registries");
+				checkEquals(Set.of(TestModProtocols.SHARED), session.hiddenModProtocols(), "hidden Mod Protocols");
+				checkEquals(Set.of(TestModProtocols.MOD_LIST_HIDEABLE), session.hiddenModListEntries(), "hidden mod list entries");
 				LOGGER.info("Joined with {} ignored registry entries and {} ignored registries; hidden {}, faked {}",
 						ignored.droppedEntryCount(), ignored.droppedRegistries().size(), session.hiddenChannels(),
 						session.fakedChannels());
@@ -150,6 +157,14 @@ public final class ModListMultiplayerGameTest implements FabricClientGameTest {
 			context.takeScreenshot("modlist-join-notices");
 			context.setScreen(() -> new ServerReportScreen(new ModListConfigScreen(null), ModListClient.config()));
 			context.takeScreenshot("modlist-server-report");
+			// Scroll with the cursor over the report, then park it again for the screenshot.
+			double[] centre = context.computeOnClient(client -> new double[] {client.getWindow().getScreenWidth() / 2.0,
+					client.getWindow().getScreenHeight() / 2.0});
+			context.getInput().setCursorPos(centre[0], centre[1]);
+			context.getInput().scroll(-100);
+			context.getInput().setCursorPos(0, 0);
+			context.waitTicks(2);
+			context.takeScreenshot("modlist-server-report-bottom");
 			context.setScreen(() -> null);
 		}
 
@@ -175,6 +190,10 @@ public final class ModListMultiplayerGameTest implements FabricClientGameTest {
 			check(!canSend(server, TestPayloads.Mirrored.TYPE.id()) && !canSend(server, FAKE_HANDSHAKE),
 					"nothing should be faked");
 			checkProbe(context, 1, "with nothing hidden");
+			checkEquals(Map.of(TestModProtocols.SHARED, "1.0.0"), ServerRecorder.supportedModProtocols(),
+					"Mod Protocols the client reports with nothing hidden");
+			checkEquals(List.of(), ServerRecorder.missingServerModProtocols(), "Mod Protocols the server lacks");
+			checkEquals(TestModProtocols.modList().keySet(), ServerRecorder.modList(), "the mod list with nothing hidden");
 			check(context.computeOnClient(client -> Objects.requireNonNull(SessionManager.current()).ignoredRegistryContent() == null),
 					"nothing should be ignored");
 			List<String> lines = signRoundTrip(context, server);
@@ -198,6 +217,7 @@ public final class ModListMultiplayerGameTest implements FabricClientGameTest {
 			checkEquals(Set.of(), visible, "client channels the server can send to");
 			checkProbe(context, 0, "when mimicking vanilla");
 			checkEquals(Set.of(BRAND, MOD_LIST), ServerRecorder.payloadTypes(), "custom payloads the server received");
+			checkEquals(Set.of(), ServerRecorder.modList(), "the mod list when mimicking vanilla");
 		}
 		waitForDisconnect(context, server);
 		LOGGER.info("Mimic Vanilla checked");
@@ -206,6 +226,7 @@ public final class ModListMultiplayerGameTest implements FabricClientGameTest {
 	/** "Mimic Server" claims the server's channels and hides the client's other mods. */
 	private static void checkMimicServer(final ClientGameTestContext context, final TestDedicatedServerContext server) {
 		configure(context, config -> config.defaultProfile().setReportMode(ReportMode.SERVER));
+		TestModProtocols.setGhost(TestModProtocols.Ghost.OPTIONAL);
 		ServerRecorder.reset();
 		try (TestDedicatedServerConnection connection = server.connect()) {
 			connection.waitForChunksRender();
@@ -213,9 +234,115 @@ public final class ModListMultiplayerGameTest implements FabricClientGameTest {
 			check(canSend(server, TestPayloads.Mirrored.TYPE.id()), "the server's own channel should be claimed");
 			check(!canSend(server, TestPayloads.ClientOnly.TYPE.id()), "a namespace the server lacks should be hidden");
 			check(canSend(server, TestPayloads.ClientChannel.TYPE.id()), "a namespace the server has should be reported");
+			checkEquals(Map.of(TestModProtocols.SHARED, "1.0.0", TestModProtocols.GHOST, TestModProtocols.GHOST_VERSION),
+					ServerRecorder.supportedModProtocols(), "Mimic Server claims every Mod Protocol the server announced");
+			// The mod list goes out when the login starts, before the server has announced anything.
+			checkEquals(Set.of(), ServerRecorder.modList(), "the mod list when mimicking a server that announced nothing yet");
+		} finally {
+			TestModProtocols.setGhost(TestModProtocols.Ghost.ABSENT);
 		}
 		waitForDisconnect(context, server);
 		LOGGER.info("Mimic Server checked");
+	}
+
+	/**
+	 * Fabric API's client disconnects itself when it lacks a protocol the server requires and when the server lacks one
+	 * a local mod requires, and the reason mentions the option to join anyway. With the option on, the client joins in
+	 * both cases, and the answer to the server follows the report mode. Disabled mode leaves it all to Fabric API.
+	 */
+	private static void checkModProtocols(final ClientGameTestContext context, final TestDedicatedServerContext server) {
+		try {
+			configure(context, config -> resetProfile(config.defaultProfile()));
+			TestModProtocols.setGhost(TestModProtocols.Ghost.REQUIRED);
+			String reason = disconnectReason(context, server, "modlist-protocol-refused");
+			check(reason.contains("modlist ghost"), "the disconnect reason should name the protocol the client lacks");
+			check(reason.contains(protocolHint(context)), "the disconnect reason should mention the option to ignore mismatches");
+
+			TestModProtocols.setGhost(TestModProtocols.Ghost.ABSENT);
+			context.runOnClient(client -> TestModProtocols.setRequireOnServer(true));
+			reason = disconnectReason(context, server, "modlist-protocol-server-refused");
+			check(reason.contains("modlist test requirement"), "the disconnect reason should name the protocol the server lacks");
+			check(reason.contains(protocolHint(context)), "the reason for a server that lacks a protocol should mention the option");
+
+			// Mimicking vanilla, the server cannot ask, so Fabric API disconnects before the known packs instead.
+			configure(context, config -> config.defaultProfile().setReportMode(ReportMode.VANILLA));
+			reason = disconnectReason(context, server, "modlist-protocol-unasked-refused");
+			check(reason.contains("modlist test requirement") && reason.contains(protocolHint(context)),
+					"the reason for a server that never asked should name the protocol and mention the option");
+			configure(context, config -> config.defaultProfile().setReportMode(ReportMode.ACTUAL));
+
+			configure(context, config -> config.defaultProfile().setIgnoreModProtocolMismatches(true));
+			TestModProtocols.setGhost(TestModProtocols.Ghost.REQUIRED);
+			ServerRecorder.reset();
+			try (TestDedicatedServerConnection connection = server.connect()) {
+				connection.waitForChunksRender();
+				checkEquals(Map.of(TestModProtocols.SHARED, "1.0.0"), ServerRecorder.supportedModProtocols(),
+						"Mod Protocols the client reports after ignoring mismatches");
+				checkEquals(List.of(TestModProtocols.NEEDS_SERVER), ServerRecorder.missingServerModProtocols(),
+						"Mod Protocols the client reports the server lacks");
+				checkEquals(List.of(TestModProtocols.GHOST, TestModProtocols.NEEDS_SERVER), ignoredMismatches(context),
+						"the Mod Protocol mismatches the client joined despite");
+				context.getInput().setCursorPos(0, 0);
+				context.takeScreenshot("modlist-protocol-notices");
+			}
+			waitForDisconnect(context, server);
+
+			configure(context, config -> {
+				Profile profile = config.defaultProfile();
+				profile.setReportMode(ReportMode.CUSTOM);
+				profile.setHiddenNamespaces(List.of(TestPayloads.NAMESPACE));
+				profile.setFakeChannels(List.of(TestModProtocols.GHOST.getPath()));
+			});
+			ServerRecorder.reset();
+			try (TestDedicatedServerConnection connection = server.connect()) {
+				connection.waitForChunksRender();
+				checkEquals(Map.of(TestModProtocols.GHOST, TestModProtocols.GHOST_VERSION), ServerRecorder.supportedModProtocols(),
+						"custom mode claims the fake mod's protocol and hides the test mod's");
+				checkEquals(List.of(), ServerRecorder.missingServerModProtocols(),
+						"custom mode does not report what a hidden mod requires on the server");
+				context.runOnClient(client -> checkEquals(Set.of(TestModProtocols.GHOST),
+						Objects.requireNonNull(SessionManager.current()).fakedModProtocols(), "faked Mod Protocols"));
+			}
+			waitForDisconnect(context, server);
+
+			configure(context, config -> {
+				resetProfile(config.defaultProfile());
+				config.defaultProfile().setIgnoreModProtocolMismatches(true);
+				config.defaultProfile().setReportMode(ReportMode.VANILLA);
+			});
+			TestModProtocols.setGhost(TestModProtocols.Ghost.ABSENT);
+			ServerRecorder.reset();
+			try (TestDedicatedServerConnection connection = server.connect()) {
+				connection.waitForChunksRender();
+				checkEquals(null, ServerRecorder.supportedModProtocols(), "the server cannot ask a client that mimics vanilla");
+				checkEquals(List.of(TestModProtocols.NEEDS_SERVER), ignoredMismatches(context),
+						"the protocols a local mod requires on a server that never asked");
+			}
+			waitForDisconnect(context, server);
+
+			configure(context, config -> config.setMode(ConfigMode.DISABLED));
+			TestModProtocols.setGhost(TestModProtocols.Ghost.REQUIRED);
+			reason = disconnectReason(context, server, "modlist-protocol-refused-disabled");
+			check(reason.contains("modlist ghost") && !reason.contains(protocolHint(context)),
+					"in disabled mode Fabric API disconnects without mentioning modlist");
+		} finally {
+			TestModProtocols.setGhost(TestModProtocols.Ghost.ABSENT);
+			configure(context, config -> {
+				TestModProtocols.setRequireOnServer(false);
+				config.setMode(ConfigMode.CUSTOM);
+				resetProfile(config.defaultProfile());
+			});
+		}
+		LOGGER.info("Mod Protocols checked");
+	}
+
+	private static List<Identifier> ignoredMismatches(final ClientGameTestContext context) {
+		return context.computeOnClient(client -> Objects.requireNonNull(SessionManager.current(), "session")
+				.ignoredModProtocolMismatches().stream().map(ModProtocolEntry::id).toList());
+	}
+
+	private static String protocolHint(final ClientGameTestContext context) {
+		return context.computeOnClient(client -> Component.translatable("message.modlist.protocol_hint").getString());
 	}
 
 	/** Without ignoring unknown registry entries, Fabric API refuses the server, and the reason mentions the option. */
@@ -314,6 +441,16 @@ public final class ModListMultiplayerGameTest implements FabricClientGameTest {
 	private static String refusalReason(final ClientGameTestContext context, final TestDedicatedServerContext server,
 			final String screenshot) {
 		GhostEntries.setEnabled(true);
+		try {
+			return disconnectReason(context, server, screenshot);
+		} finally {
+			GhostEntries.setEnabled(false);
+		}
+	}
+
+	/** Connects, waits until the client is disconnected while joining, and returns the disconnect reason. */
+	private static String disconnectReason(final ClientGameTestContext context, final TestDedicatedServerContext server,
+			final String screenshot) {
 		int port = server.computeOnServer(MinecraftServer::getPort);
 		context.runOnClient(client -> ConnectScreen.startConnecting(new TitleScreen(), client,
 				ServerAddress.parseString(ADDRESS + ":" + port),
@@ -325,7 +462,6 @@ public final class ModListMultiplayerGameTest implements FabricClientGameTest {
 		context.getInput().setCursorPos(0, 0);
 		context.takeScreenshot(screenshot);
 		context.setScreen(() -> null);
-		GhostEntries.setEnabled(false);
 		server.waitFor(s -> s.getPlayerList().getPlayers().isEmpty());
 		return reason;
 	}

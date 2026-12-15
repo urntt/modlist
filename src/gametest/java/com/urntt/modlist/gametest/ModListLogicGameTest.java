@@ -25,6 +25,7 @@ import com.urntt.modlist.registry.RegistrySyncFilter;
 import com.urntt.modlist.session.ChannelEntries;
 import com.urntt.modlist.session.ChannelRewriter;
 import com.urntt.modlist.session.JoinNotices;
+import com.urntt.modlist.session.ModProtocolRewriter;
 import com.urntt.modlist.session.ReportPlan;
 import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
@@ -75,6 +76,7 @@ public final class ModListLogicGameTest implements FabricClientGameTest {
 			}
 			checkReportPlans();
 			checkChannelRewriter();
+			checkModProtocolRewriter();
 			checkRegistrySyncFilter();
 			checkPlaceholders();
 			checkProbeSafeText();
@@ -87,11 +89,15 @@ public final class ModListLogicGameTest implements FabricClientGameTest {
 	private static void checkDefaults() {
 		ModListConfig config = ModListClient.config();
 		check(Files.exists(ModListConfig.defaultPath()), "the config file should be created with the defaults");
-		checkEquals(ConfigMode.CUSTOM, config.storedMode(), "default mode");
+		checkEquals(null, config.storedMode(), "no mode should be chosen by default");
+		checkEquals(OneConfigBridge.isAvailable() ? ConfigMode.ONECONFIG : ConfigMode.CUSTOM, config.effectiveMode(),
+				"the mode that applies while none is chosen");
+		check(!readConfig(ModListConfig.defaultPath()).contains("\"mode\""), "an unchosen mode should not be saved");
 		check(config.joinNotices(), "join notices should be enabled by default");
 		check(config.serverProfiles().isEmpty(), "there should be no server profiles by default");
 		Profile profile = config.defaultProfile();
 		check(!profile.ignoreUnknownRegistryEntries(), "ignoring unknown registry entries should be off by default");
+		check(!profile.ignoreModProtocolMismatches(), "ignoring Mod Protocol mismatches should be off by default");
 		checkEquals(ReportMode.ACTUAL, profile.reportMode(), "default report mode");
 		checkEquals("", profile.brand(), "default brand");
 		check(profile.hiddenNamespaces().isEmpty() && profile.fakeChannels().isEmpty(), "nothing hidden or faked by default");
@@ -102,14 +108,17 @@ public final class ModListLogicGameTest implements FabricClientGameTest {
 
 	private static void checkSaveAndLoad() {
 		Path path = tempConfig("roundtrip", null);
-		ModListConfig config = ModListConfig.load(path);
+		ModListConfig config = customConfig(path);
 		config.setJoinNotices(false);
 		config.defaultProfile().setIgnoreUnknownRegistryEntries(true);
+		config.defaultProfile().setIgnoreModProtocolMismatches(true);
 		config.defaultProfile().setReportMode(ReportMode.VANILLA);
 
 		ServerProfile server = config.addServerProfile("MC.Example.com");
 		checkEquals(ReportMode.VANILLA, server.profile().reportMode(), "a new server profile copies the default report mode");
 		check(server.profile().ignoreUnknownRegistryEntries(), "a new server profile copies the default registry option");
+		check(server.profile().ignoreModProtocolMismatches(), "a new server profile copies the default Mod Protocol option");
+		server.profile().setIgnoreModProtocolMismatches(false);
 		server.profile().setReportMode(ReportMode.CUSTOM);
 		server.profile().setBrand(" lunarclient ");
 		server.profile().setPlaceholders(Map.of("minecraft:block", "minecraft:barrier"));
@@ -120,6 +129,9 @@ public final class ModListLogicGameTest implements FabricClientGameTest {
 		check(!reloaded.joinNotices(), "join notices should be saved");
 		checkEquals(ReportMode.SERVER, reloaded.defaultProfile().reportMode(), "saved default report mode");
 		check(reloaded.defaultProfile().ignoreUnknownRegistryEntries(), "saved registry option");
+		check(reloaded.defaultProfile().ignoreModProtocolMismatches(), "saved Mod Protocol option");
+		check(!reloaded.serverProfiles().getFirst().profile().ignoreModProtocolMismatches(),
+				"saved Mod Protocol option of a server profile");
 		checkEquals(1, reloaded.serverProfiles().size(), "saved server profiles");
 		ServerProfile reloadedServer = reloaded.serverProfiles().getFirst();
 		checkEquals("MC.Example.com", reloadedServer.address(), "saved address");
@@ -165,7 +177,7 @@ public final class ModListLogicGameTest implements FabricClientGameTest {
 	}
 
 	private static void checkProfileSelection() {
-		ModListConfig config = ModListConfig.load(tempConfig("selection", null));
+		ModListConfig config = customConfig(tempConfig("selection", null));
 		Profile any = config.addServerProfile("mc.example.com").profile();
 		config.addServerProfile("mc.example.com:25566");
 		Profile ported = config.addServerProfile("play.test.net:25570").profile();
@@ -184,6 +196,13 @@ public final class ModListLogicGameTest implements FabricClientGameTest {
 		Path path = tempConfig("modes", null);
 		ModListConfig config = ModListConfig.load(path);
 		config.addServerProfile("mc.example.com");
+		if (OneConfigBridge.isAvailable()) {
+			check(config.effective() == oneConfig(), "OneConfig's settings apply until a mode is chosen");
+		} else {
+			check(config.effective() == config, "the mod's own settings apply until a mode is chosen");
+		}
+		config.setMode(ConfigMode.CUSTOM);
+		checkEquals(ConfigMode.CUSTOM, ModListConfig.load(path).storedMode(), "a chosen custom mode is saved");
 		check(config.effective() == config, "custom mode applies the mod's own settings");
 		check(config.isActive() && config.effectiveJoinNotices(), "custom mode shows join notices by default");
 
@@ -212,8 +231,14 @@ public final class ModListLogicGameTest implements FabricClientGameTest {
 		check(reloaded.effectiveProfileFor("mc.example.com") == reloaded.serverProfiles().getFirst().profile(),
 				"server profiles apply in OneConfig mode, with or without OneConfig");
 
+		checkEquals(ConfigMode.CUSTOM, ModListConfig.load(tempConfig("chosen-custom", "{\"mode\": \"custom\"}")).storedMode(),
+				"a custom mode saved by an earlier version stays chosen");
+		checkEquals(null, ModListConfig.load(tempConfig("no-mode", "{\"joinNotices\": false}")).storedMode(),
+				"a file without a mode leaves it unchosen");
 		ModListConfig misspelled = ModListConfig.load(tempConfig("bad-mode", "{\"mode\": \"bogus\"}"));
-		checkEquals(ConfigMode.CUSTOM, misspelled.storedMode(), "an unknown mode falls back to custom");
+		checkEquals(null, misspelled.storedMode(), "an unknown mode counts as unchosen");
+		checkEquals(OneConfigBridge.isAvailable() ? ConfigMode.ONECONFIG : ConfigMode.CUSTOM, misspelled.effectiveMode(),
+				"the mode that applies for an unknown mode");
 		LOGGER.info("Configuration modes checked (OneConfig installed: {})", OneConfigBridge.isAvailable());
 	}
 
@@ -224,7 +249,8 @@ public final class ModListLogicGameTest implements FabricClientGameTest {
 		try {
 			checkEquals(ReportMode.ACTUAL, profile.reportMode(), "OneConfig's default report mode");
 			check(settings.joinNotices() && settings.enabled() && profile.protectHiddenTranslations()
-					&& !profile.ignoreUnknownRegistryEntries(), "OneConfig's defaults match the mod's own");
+					&& !profile.ignoreUnknownRegistryEntries() && !profile.ignoreModProtocolMismatches(),
+					"OneConfig's defaults match the mod's own");
 
 			setOneConfig("hiddenNamespaces", new ArrayList<>(List.of("minecraft", "xaero", " xaero ", "Bad Namespace")));
 			setOneConfig("fakeChannels", new ArrayList<>(List.of("examplemod", "bad entry", "fakemod:handshake")));
@@ -337,6 +363,54 @@ public final class ModListLogicGameTest implements FabricClientGameTest {
 		LOGGER.info("Channel rewriting checked");
 	}
 
+	/** Mod Protocols follow the report mode like channels, with Mimic Server comparing protocols instead. */
+	private static void checkModProtocolRewriter() {
+		checkEquals("xaero", ModProtocolRewriter.namespaceOf(id("mod", "xaero")), "namespace of a protocol named after a mod");
+		checkEquals("examplemod", ModProtocolRewriter.namespaceOf(id("examplemod", "handshake")), "namespace of another protocol");
+
+		Identifier xaero = id("mod", "xaero");
+		Identifier sodium = id("mod", "sodium");
+		Identifier ghost = id("mod", "ghost");
+		Identifier handshake = id("examplemod", "handshake");
+		Identifier vanilla = id("minecraft", "core");
+		Identifier needs = id("mod", "needs");
+		Map<Identifier, String> server = Map.of(xaero, "2.1", sodium, "0.6", ghost, "1.0", handshake, "3", vanilla, "1");
+		Map<Identifier, String> supported = Map.of(xaero, "2.0", sodium, "0.6", vanilla, "1");
+		List<Identifier> missing = List.of(needs);
+		Set<Identifier> channels = Set.of(id("sodium", "config"));
+		Profile profile = ModListConfig.load(tempConfig("protocols", null)).defaultProfile();
+
+		ModProtocolRewriter.Result actual = ModProtocolRewriter.rewrite(supported, missing, ReportPlan.of(profile), server, channels);
+		checkEquals(supported, actual.supported(), "supported protocols when unchanged");
+		checkEquals(missing, actual.missingServer(), "missing protocols when unchanged");
+		check(actual.hidden().isEmpty() && actual.faked().isEmpty(), "nothing hidden or faked when unchanged");
+
+		profile.setReportMode(ReportMode.VANILLA);
+		ModProtocolRewriter.Result vanillaResult = ModProtocolRewriter.rewrite(supported, missing, ReportPlan.of(profile), server, channels);
+		checkEquals(Map.of(vanilla, "1"), vanillaResult.supported(), "Mimic Vanilla keeps only protocols that cannot be hidden");
+		checkEquals(List.of(), vanillaResult.missingServer(), "Mimic Vanilla reports nothing missing");
+		checkEquals(Set.of(xaero, sodium, needs), vanillaResult.hidden(), "protocols Mimic Vanilla hides");
+
+		profile.setReportMode(ReportMode.SERVER);
+		ModProtocolRewriter.Result serverResult = ModProtocolRewriter.rewrite(supported, missing, ReportPlan.of(profile), server, channels);
+		checkEquals(Map.of(xaero, "2.0", sodium, "0.6", ghost, "1.0", handshake, "3", vanilla, "1"), serverResult.supported(),
+				"Mimic Server claims every protocol the server announced, with local versions where it has them");
+		checkEquals(List.of(), serverResult.missingServer(), "Mimic Server reports nothing missing");
+		checkEquals(Set.of(ghost, handshake), serverResult.faked(), "protocols Mimic Server fakes");
+		checkEquals(Set.of(needs), serverResult.hidden(), "protocols Mimic Server hides");
+
+		profile.setReportMode(ReportMode.CUSTOM);
+		profile.setHiddenNamespaces(List.of("xaero", "needs", "sodium"));
+		profile.setFakeChannels(List.of("ghost", "examplemod:handshake", "sodium", "unannounced:protocol"));
+		ModProtocolRewriter.Result custom = ModProtocolRewriter.rewrite(supported, missing, ReportPlan.of(profile), server, channels);
+		checkEquals(Map.of(sodium, "0.6", ghost, "1.0", handshake, "3", vanilla, "1"), custom.supported(),
+				"custom mode hides by mod namespace and fakes namespaces and full IDs the server announced");
+		checkEquals(List.of(), custom.missingServer(), "custom mode hides missing protocols of hidden namespaces");
+		checkEquals(Set.of(xaero, needs), custom.hidden(), "protocols custom mode hides");
+		checkEquals(Set.of(sodium, ghost, handshake), custom.faked(), "protocols custom mode fakes, including a hidden one");
+		LOGGER.info("Mod Protocol rewriting checked");
+	}
+
 	private static void checkRegistrySyncFilter() {
 		Identifier things = id("test", "things");
 		Identifier same = id("test", "same");
@@ -411,6 +485,23 @@ public final class ModListLogicGameTest implements FabricClientGameTest {
 		checkEquals(Set.of("xaero"), JoinNotices.clientOnly(Set.of("fabric", "xaero", "minecraft"), server),
 				"namespaces only the client has");
 		LOGGER.info("Join notice differences checked");
+	}
+
+	private static String readConfig(final Path path) {
+		try {
+			return Files.readString(path);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/**
+	 * Loads {@code path} with custom mode chosen, so the mod's own settings apply whether or not OneConfig is installed.
+	 */
+	private static ModListConfig customConfig(final Path path) {
+		ModListConfig config = ModListConfig.load(path);
+		config.setMode(ConfigMode.CUSTOM);
+		return config;
 	}
 
 	private static Path tempConfig(final String name, final @Nullable String content) {

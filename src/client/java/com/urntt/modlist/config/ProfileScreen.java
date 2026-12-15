@@ -58,6 +58,8 @@ public final class ProfileScreen extends ModListOptionsScreen {
 		}
 
 		this.section(Component.translatable(SettingKeys.SECTION_JOINING));
+		this.list.addBig(this.toggle(SettingKeys.IGNORE_MOD_PROTOCOL_MISMATCHES,
+				this.profile.ignoreModProtocolMismatches(), this.profile::setIgnoreModProtocolMismatches));
 		this.list.addBig(this.toggle(SettingKeys.IGNORE_UNKNOWN_REGISTRY_ENTRIES,
 				this.profile.ignoreUnknownRegistryEntries(), this.profile::setIgnoreUnknownRegistryEntries));
 		this.list.addBig(this.editable(ScreenWidgets.button(SettingKeys.PLACEHOLDERS,

@@ -3,6 +3,7 @@ package com.urntt.modlist.gametest;
 import static com.urntt.modlist.gametest.GameTestSupport.LOGGER;
 import static com.urntt.modlist.gametest.GameTestSupport.check;
 import static com.urntt.modlist.gametest.GameTestSupport.checkEquals;
+import static com.urntt.modlist.gametest.GameTestSupport.clearMode;
 import static com.urntt.modlist.gametest.GameTestSupport.configure;
 import static com.urntt.modlist.gametest.GameTestSupport.resetConfig;
 import static com.urntt.modlist.gametest.GameTestSupport.switchLanguage;
@@ -22,19 +23,23 @@ import com.urntt.modlist.config.ServerProfile;
 import com.urntt.modlist.config.ServerProfilesScreen;
 import com.urntt.modlist.config.SettingKeys;
 import com.urntt.modlist.config.StringListScreen;
+import com.urntt.modlist.gametest.mixin.AbstractWidgetAccessor;
 import com.urntt.modlist.session.ChannelEntries;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Supplier;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractSelectionList;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.FocusableTextWidget;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.ManageServerScreen;
@@ -42,6 +47,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.chat.Component;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Drives the configuration screens: the mode button and the settings it greys out, adding and removing server
@@ -55,6 +61,7 @@ public final class ModListScreenGameTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(final ClientGameTestContext context) {
+		checkUnchosenModeButton(context);
 		resetConfig(context);
 		checkModeButton(context);
 		resetConfig(context);
@@ -66,8 +73,35 @@ public final class ModListScreenGameTest implements FabricClientGameTest {
 		resetConfig(context);
 		checkProfileScreen(context);
 		resetConfig(context);
+		checkTooltips(context);
+		resetConfig(context);
 		takeScreenshots(context);
 		resetConfig(context);
+	}
+
+	/**
+	 * While no mode is chosen, the mode button shows the mode that applies, OneConfig mode if it is installed, and
+	 * pressing it chooses the next one.
+	 */
+	private static void checkUnchosenModeButton(final ClientGameTestContext context) {
+		ModListConfig config = context.computeOnClient(client -> ModListClient.config());
+		context.runOnClient(client -> clearMode(config));
+		ConfigMode applied = context.computeOnClient(client -> OneConfigBridge.isAvailable())
+				? ConfigMode.ONECONFIG : ConfigMode.CUSTOM;
+		ModListConfigScreen screen = context.computeOnClient(client -> new ModListConfigScreen(null));
+		context.setScreen(() -> screen);
+		context.runOnClient(client -> {
+			checkEquals(null, config.storedMode(), "stored mode before choosing one");
+			checkModeScreen(screen, config, applied);
+			modeButton(listWidgets(screen)).onPress(LEFT_CLICK);
+		});
+		context.waitTicks(2);
+		context.runOnClient(client -> {
+			checkEquals(ConfigMode.DISABLED, config.storedMode(), "the mode chosen by pressing the mode button once");
+			checkModeScreen(screen, config, ConfigMode.DISABLED);
+		});
+		context.setScreen(() -> null);
+		LOGGER.info("Unchosen mode button checked (OneConfig installed: {})", applied == ConfigMode.ONECONFIG);
 	}
 
 	/**
@@ -235,6 +269,12 @@ public final class ModListScreenGameTest implements FabricClientGameTest {
 			check(count(widgets, EditBox.class) == 0, "custom settings should be hidden in server mode");
 			check(hasButton(widgets, "options.modlist.protect_hidden_translations"),
 					"translation protection should be shown when the mode hides mods");
+			CycleButton<?> protocols = button(widgets, SettingKeys.IGNORE_MOD_PROTOCOL_MISMATCHES, CycleButton.class);
+			check(widgets.indexOf(protocols) + 1 == widgets.indexOf(button(widgets, SettingKeys.IGNORE_UNKNOWN_REGISTRY_ENTRIES,
+					CycleButton.class)), "the Mod Protocol option should come right before the registry option");
+			checkEquals(false, protocols.getValue(), "Mod Protocol option shown by default");
+			protocols.onPress(LEFT_CLICK);
+			check(config.defaultProfile().ignoreModProtocolMismatches(), "pressing the Mod Protocol option should turn it on");
 			pressReportMode(widgets);
 		});
 		context.waitTicks(2);
@@ -291,6 +331,17 @@ public final class ModListScreenGameTest implements FabricClientGameTest {
 		if (context.computeOnClient(client -> OneConfigBridge.isAvailable())) {
 			context.runOnClient(client -> config.setMode(ConfigMode.ONECONFIG));
 			screenshot(context, "main-oneconfig-" + language, () -> new ModListConfigScreen(null));
+			// The mod's page in OneConfig, to check that OneConfig translates its titles and shows every option.
+			// OneConfig translates a page's section titles only the first time it shows the page and keeps them
+			// after a language change, so the page is opened once, in Chinese, where a missing translation shows.
+			if (language.equals("zh_cn")) {
+				context.runOnClient(client -> OneConfigBridge.openOneConfig());
+				context.waitTicks(20);
+				context.getInput().setCursorPos(0, 0);
+				context.waitTicks(2);
+				context.takeScreenshot("modlist-oneconfig-page-" + language);
+				context.setScreen(() -> null);
+			}
 		}
 		context.runOnClient(client -> config.setMode(mode));
 		screenshot(context, "default-profile-" + language, () -> new ProfileScreen(new ModListConfigScreen(null),
@@ -342,6 +393,122 @@ public final class ModListScreenGameTest implements FabricClientGameTest {
 	}
 
 	/** The widgets in all rows of every list on the screen. */
+	/**
+	 * Every tooltip on the settings screens fits on the screen, in English at the smallest GUI the game allows: the
+	 * 854 x 480 test window at GUI scale 2, 240 GUI pixels high. Each widget with a tooltip is hovered with the real
+	 * mouse, and the tooltip vanilla draws must have the widget's own line count, so it cannot be another widget's.
+	 */
+	private static void checkTooltips(final ClientGameTestContext context) {
+		checkEquals(240, context.computeOnClient(client -> client.getWindow().getGuiScaledHeight()), "GUI height of the test window");
+		ModListConfig config = context.computeOnClient(client -> ModListClient.config());
+		boolean oneConfig = context.computeOnClient(client -> OneConfigBridge.isAvailable());
+		List<String> failures = new ArrayList<>();
+		int checked = 0;
+
+		// With OneConfig missing, OneConfig mode explains that the mod's own settings apply.
+		List<ConfigMode> modes = List.of(ConfigMode.CUSTOM, ConfigMode.DISABLED, ConfigMode.ONECONFIG);
+		for (ConfigMode mode : modes) {
+			configure(context, c -> c.setMode(mode));
+			checked += checkScreenTooltips(context, failures, () -> new ModListConfigScreen(null),
+					"the main screen in " + mode + (oneConfig || mode != ConfigMode.ONECONFIG ? "" : " without OneConfig"));
+		}
+		configure(context, c -> c.setMode(ConfigMode.CUSTOM));
+
+		for (ReportMode mode : ReportMode.values()) {
+			configure(context, c -> c.defaultProfile().setReportMode(mode));
+			checked += checkScreenTooltips(context, failures, () -> new ProfileScreen(new ModListConfigScreen(null),
+					config.defaultProfile(), null), "the default settings in " + mode);
+		}
+		checked += checkScreenTooltips(context, failures, () -> new ProfileScreen(new ModListConfigScreen(null),
+				Profile.copyOf(config.defaultProfile()), null, false), "read-only default settings");
+
+		ServerProfile server = context.computeOnClient(client -> config.addServerProfile("mc.example.com"));
+		checked += checkScreenTooltips(context, failures, () -> new ProfileScreen(new ModListConfigScreen(null), server.profile(), server),
+				"server settings");
+		checked += checkScreenTooltips(context, failures, () -> new ServerProfilesScreen(new ModListConfigScreen(null), config),
+				"the server settings list");
+		checked += checkScreenTooltips(context, failures, () -> new PlaceholdersScreen(new ModListConfigScreen(null),
+				config.defaultProfile()), "the placeholders");
+		checked += checkScreenTooltips(context, failures, () -> new HiddenModsScreen(new ModListConfigScreen(null),
+				config.defaultProfile()), "the hidden mods");
+		checked += checkScreenTooltips(context, failures, () -> manageServerScreen("mc.example.com"), "serverlist's Edit Server screen");
+		checked += checkScreenTooltips(context, failures, () -> manageServerScreen(""), "serverlist's Add Server screen");
+		if (!failures.isEmpty()) {
+			throw new AssertionError(failures.size() + " tooltips do not fit:\n" + String.join("\n", failures));
+		}
+		LOGGER.info("Tooltips checked: {} widgets", checked);
+	}
+
+	/** Hovers every widget with a tooltip on a new screen from {@code factory}; returns how many there were. */
+	private static int checkScreenTooltips(final ClientGameTestContext context, final List<String> failures,
+			final Supplier<Screen> factory, final String where) {
+		Screen screen = context.computeOnClient(client -> factory.get());
+		context.setScreen(() -> screen);
+		context.waitTicks(2);
+		List<AbstractWidget> widgets = context.computeOnClient(client -> allWidgets(screen).stream()
+				.filter(widget -> widget.isVisible() && tooltipOf(widget) != null)
+				.toList());
+		for (AbstractWidget widget : widgets) {
+			String label = context.computeOnClient(client -> widget.getMessage().getString());
+			scrollIntoView(context, screen, widget);
+			double[] centre = context.computeOnClient(client -> {
+				double scale = client.getWindow().getScreenWidth() / (double) client.getWindow().getGuiScaledWidth();
+				return new double[] {(widget.getX() + widget.getWidth() / 2.0) * scale,
+						(widget.getY() + widget.getHeight() / 2.0) * scale};
+			});
+			context.getInput().setCursorPos(centre[0], centre[1]);
+			context.runOnClient(client -> TooltipRecorder.clear());
+			try {
+				context.waitFor(client -> TooltipRecorder.last() != null, 40);
+			} catch (AssertionError e) {
+				throw new AssertionError("no tooltip shown for \"" + label + "\" on " + where, e);
+			}
+			context.runOnClient(client -> {
+				TooltipRecorder.Frame frame = Objects.requireNonNull(TooltipRecorder.last());
+				int lines = Objects.requireNonNull(tooltipOf(widget)).toCharSequence(client).size();
+				checkEquals(lines, frame.lines(), "lines of the tooltip of \"" + label + "\" on " + where);
+				if (!frame.insideScreen()) {
+					failures.add("\"" + label + "\" on " + where + " (row at y " + widget.getY() + "): " + frame);
+				}
+			});
+		}
+		context.getInput().setCursorPos(0, 0);
+		context.setScreen(() -> null);
+		return widgets.size();
+	}
+
+	private static @Nullable Tooltip tooltipOf(final AbstractWidget widget) {
+		return ((AbstractWidgetAccessor) widget).modlistGametest$tooltip().get();
+	}
+
+	/**
+	 * Scrolls the list that holds {@code widget} until the widget's row is in view. A list positions the widgets of its
+	 * rows only while it renders them, so the widget's own coordinates are stale until then.
+	 */
+	private static void scrollIntoView(final ClientGameTestContext context, final Screen screen,
+			final AbstractWidget widget) {
+		boolean scrolled = context.computeOnClient(client -> {
+			for (GuiEventListener child : screen.children()) {
+				if (!(child instanceof AbstractSelectionList<?> list)) {
+					continue;
+				}
+				for (GuiEventListener entry : list.children()) {
+					if (entry instanceof ContainerObjectSelectionList.Entry<?> row && row.children().contains(widget)) {
+						if (row.getY() >= list.getY() && row.getY() + row.getHeight() <= list.getBottom()) {
+							return false;
+						}
+						list.setScrollAmount(list.scrollAmount() + row.getY() - list.getY());
+						return true;
+					}
+				}
+			}
+			return false;
+		});
+		if (scrolled) {
+			context.waitTicks(2);
+		}
+	}
+
 	private static List<AbstractWidget> listWidgets(final Screen screen) {
 		List<AbstractWidget> widgets = new ArrayList<>();
 		for (GuiEventListener child : screen.children()) {

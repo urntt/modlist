@@ -1,6 +1,13 @@
 package com.urntt.modlist.session;
 
+import com.urntt.modlist.config.ReportMode;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import net.fabricmc.fabric.impl.modprotocol.payload.ClientboundModProtocolRequestPayload;
+import net.fabricmc.fabric.impl.modprotocol.payload.ServerboundModProtocolResponsePayload;
 import net.fabricmc.fabric.impl.networking.CommonRegisterPayload;
 import net.fabricmc.fabric.impl.networking.RegistrationPayload;
 import net.minecraft.network.protocol.Packet;
@@ -8,22 +15,30 @@ import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.BrandPayload;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.network.protocol.common.custom.ModListPayload;
+import net.minecraft.network.protocol.common.custom.PropertyMap;
+import net.minecraft.network.protocol.configuration.ClientboundSelectKnownPacks;
 import net.minecraft.network.protocol.login.ClientboundCustomQueryPacket;
 import net.minecraft.network.protocol.login.ServerboundCustomQueryAnswerPacket;
+import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Records what the server announces and rewrites what the client reports, packet by packet.
  *
  * <p>Channel registrations use Fabric API's payload types ({@code minecraft:register}, {@code minecraft:unregister}
- * and the common {@code c:register}), which are internal classes of Fabric API.
+ * and the common {@code c:register}), which are internal classes of Fabric API, and so does the Mod Protocol exchange
+ * ({@link ModProtocolExchange}).
  */
 public final class PacketRewriter {
 	private PacketRewriter() {
 	}
 
-	/** Records what an incoming packet tells about the server. Called on the network thread before it is handled. */
-	public static void recordInbound(final ConnectionSession session, final Packet<?> packet) {
+	/**
+	 * Records what an incoming packet tells about the server and returns the packet to handle instead, which may be
+	 * {@code packet} itself. Called on the network thread before the packet is handled.
+	 */
+	public static Packet<?> rewriteInbound(final ConnectionSession session, final Packet<?> packet) {
 		if (packet instanceof ClientboundCustomPayloadPacket(CustomPacketPayload payload)) {
 			switch (payload) {
 				case BrandPayload brand -> session.setServerBrand(brand.brand());
@@ -31,12 +46,18 @@ public final class PacketRewriter {
 						session.addServerChannels(registration.channels());
 				case RegistrationPayload registration -> session.removeServerChannels(registration.channels());
 				case CommonRegisterPayload register -> session.addServerChannels(register.channels());
+				case ClientboundModProtocolRequestPayload request -> {
+					return ModProtocolExchange.onRequest(session, request, packet);
+				}
 				default -> {
 				}
 			}
 		} else if (packet instanceof ClientboundCustomQueryPacket(int transactionId, var payload)) {
 			session.recordLoginQuery(transactionId, payload.id());
+		} else if (packet instanceof ClientboundSelectKnownPacks) {
+			ModProtocolExchange.beforeKnownPacks(session);
 		}
+		return packet;
 	}
 
 	/**
@@ -84,6 +105,12 @@ public final class PacketRewriter {
 						.toList();
 				return channels.isEmpty() ? null : new RegistrationPayload(RegistrationPayload.UNREGISTER, channels);
 			}
+			case ServerboundModProtocolResponsePayload response -> {
+				return ModProtocolExchange.rewriteResponse(session, response);
+			}
+			case ModListPayload modList -> {
+				return rewriteModList(session, plan, modList);
+			}
 			default -> {
 			}
 		}
@@ -100,5 +127,27 @@ public final class PacketRewriter {
 			return new CommonRegisterPayload(register.version(), register.protocol(), new HashSet<>(result.channels()));
 		}
 		return payload;
+	}
+
+	/**
+	 * Removes the entries of hidden namespaces from the mod list vanilla sends after the brand, which vanilla itself
+	 * leaves empty. Mimic Vanilla sends it empty, and nothing is faked in it.
+	 */
+	private static ModListPayload rewriteModList(final ConnectionSession session, final ReportPlan plan,
+			final ModListPayload modList) {
+		if (plan.mode() == ReportMode.ACTUAL || modList.entries().isEmpty()) {
+			return modList;
+		}
+		Map<Identifier, PropertyMap> entries = new HashMap<>();
+		Set<Identifier> hidden = new TreeSet<>();
+		modList.entries().forEach((id, properties) -> {
+			if (plan.mode() == ReportMode.VANILLA || plan.isHidden(id.getNamespace(), session.serverChannels())) {
+				hidden.add(id);
+			} else {
+				entries.put(id, properties);
+			}
+		});
+		session.recordHiddenModListEntries(hidden);
+		return hidden.isEmpty() ? modList : new ModListPayload(entries);
 	}
 }

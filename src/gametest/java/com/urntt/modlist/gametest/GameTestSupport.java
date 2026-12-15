@@ -8,6 +8,7 @@ import com.urntt.modlist.config.ModListSettings;
 import com.urntt.modlist.config.Profile;
 import com.urntt.modlist.config.ReportMode;
 import com.urntt.modlist.config.ServerProfile;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +50,23 @@ final class GameTestSupport {
 		});
 	}
 
+	/**
+	 * Forgets the chosen mode, as in a configuration file without one. The mod offers no way to do that, so this uses
+	 * reflection.
+	 */
+	static void clearMode(final ModListConfig config) {
+		try {
+			Field settingsField = ModListConfig.class.getDeclaredField("settings");
+			settingsField.setAccessible(true);
+			Object settings = settingsField.get(config);
+			Field mode = settings.getClass().getDeclaredField("mode");
+			mode.setAccessible(true);
+			mode.set(settings, null);
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError("cannot clear the configuration mode", e);
+		}
+	}
+
 	/** Sets every setting of {@code profile} to its default. */
 	static void resetProfile(final Profile profile) {
 		profile.setBrand("");
@@ -56,6 +74,7 @@ final class GameTestSupport {
 		profile.setFakeChannels(List.of());
 		profile.setReportMode(ReportMode.ACTUAL);
 		profile.setIgnoreUnknownRegistryEntries(false);
+		profile.setIgnoreModProtocolMismatches(false);
 		profile.setPlaceholders(Map.of());
 		profile.setProtectHiddenTranslations(true);
 	}
@@ -86,6 +105,7 @@ final class GameTestSupport {
 		setOneConfig("enabled", true);
 		setOneConfig("joinNotices", true);
 		setOneConfig("ignoreUnknownRegistryEntries", false);
+		setOneConfig("ignoreModProtocolMismatches", false);
 		setOneConfig("blockPlaceholder", "");
 		setOneConfig("itemPlaceholder", "");
 		setOneConfig("entityTypePlaceholder", "");

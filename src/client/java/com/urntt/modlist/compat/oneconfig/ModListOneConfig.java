@@ -66,6 +66,12 @@ public final class ModListOneConfig extends Config implements ModListSettings, P
 	}
 
 	@Switch(
+			title = SettingKeys.IGNORE_MOD_PROTOCOL_MISMATCHES,
+			description = SettingKeys.IGNORE_MOD_PROTOCOL_MISMATCHES + SettingKeys.TOOLTIP,
+			subcategory = SettingKeys.SECTION_JOINING)
+	public boolean ignoreModProtocolMismatches = ProfileValues.DEFAULTS.ignoreModProtocolMismatches();
+
+	@Switch(
 			title = SettingKeys.IGNORE_UNKNOWN_REGISTRY_ENTRIES,
 			description = SettingKeys.IGNORE_UNKNOWN_REGISTRY_ENTRIES + SettingKeys.TOOLTIP,
 			subcategory = SettingKeys.SECTION_JOINING)
@@ -153,6 +159,11 @@ public final class ModListOneConfig extends Config implements ModListSettings, P
 	@Override
 	public ProfileSettings defaultProfile() {
 		return this;
+	}
+
+	@Override
+	public boolean ignoreModProtocolMismatches() {
+		return this.ignoreModProtocolMismatches;
 	}
 
 	@Override

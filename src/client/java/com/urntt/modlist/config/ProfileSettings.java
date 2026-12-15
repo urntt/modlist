@@ -11,6 +11,12 @@ public interface ProfileSettings {
 	/** Whether registry entries and registries the client does not have are dropped instead of disconnecting. */
 	boolean ignoreUnknownRegistryEntries();
 
+	/**
+	 * Whether the client joins although its Fabric Mod Protocols do not match the server's, instead of disconnecting
+	 * itself.
+	 */
+	boolean ignoreModProtocolMismatches();
+
 	/** Placeholder overrides, from registry identifier to entry identifier. */
 	Map<String, String> placeholders();
 

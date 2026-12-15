@@ -41,6 +41,7 @@ public final class SettingKeys {
 	public static final String SERVER_PROFILES_EDIT = SERVER_PROFILES + ".edit";
 	public static final String SERVER_REPORT = PREFIX + "server_report";
 
+	public static final String IGNORE_MOD_PROTOCOL_MISMATCHES = PREFIX + "ignore_mod_protocol_mismatches";
 	public static final String IGNORE_UNKNOWN_REGISTRY_ENTRIES = PREFIX + "ignore_unknown_registry_entries";
 	public static final String PLACEHOLDERS = PREFIX + "placeholders";
 	public static final String PLACEHOLDERS_TITLE = PLACEHOLDERS + ".title";

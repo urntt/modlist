@@ -16,6 +16,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class Profile implements ProfileSettings {
 	private boolean ignoreUnknownRegistryEntries = false;
+	private boolean ignoreModProtocolMismatches = false;
 	/** Placeholder entry per registry, as identifiers. Registries without an entry use the built-in defaults. */
 	private Map<String, String> placeholders = new LinkedHashMap<>();
 	private ReportMode reportMode = ReportMode.ACTUAL;
@@ -43,6 +44,7 @@ public final class Profile implements ProfileSettings {
 	public static Profile copyOf(final ProfileSettings settings) {
 		Profile copy = new Profile();
 		copy.ignoreUnknownRegistryEntries = settings.ignoreUnknownRegistryEntries();
+		copy.ignoreModProtocolMismatches = settings.ignoreModProtocolMismatches();
 		copy.placeholders = new LinkedHashMap<>(settings.placeholders());
 		copy.reportMode = settings.reportMode();
 		copy.brand = settings.brand();
@@ -64,6 +66,16 @@ public final class Profile implements ProfileSettings {
 
 	public void setIgnoreUnknownRegistryEntries(final boolean ignoreUnknownRegistryEntries) {
 		this.ignoreUnknownRegistryEntries = ignoreUnknownRegistryEntries;
+		this.changed();
+	}
+
+	@Override
+	public boolean ignoreModProtocolMismatches() {
+		return this.ignoreModProtocolMismatches;
+	}
+
+	public void setIgnoreModProtocolMismatches(final boolean ignoreModProtocolMismatches) {
+		this.ignoreModProtocolMismatches = ignoreModProtocolMismatches;
 		this.changed();
 	}
 
